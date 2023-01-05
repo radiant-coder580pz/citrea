@@ -32,7 +32,7 @@ pub struct Config<DaLayer: DaApp, App: StateTransitionFunction> {
 }
 
 pub struct BlockProof<Vm: ZkVM, DaLayer: DaApp, App: StateTransitionFunction> {
-    phantom: std::marker::PhantomData<Vm>,
+    pub phantom: std::marker::PhantomData<Vm>,
     // phantomapp: std::marker::PhantomData<App>,
     // phantomda: std::marker::PhantomData<DaLayer>,
     pub latest_header: RollupHeader<DaLayer, App>,
@@ -91,8 +91,8 @@ impl<DaLayer: DaApp, App: StateTransitionFunction> Rollup<DaLayer, App> {
         self.da_layer
             .verify_relevant_tx_list(
                 &current_da_header,
-                &relevant_txs,
-                &tx_witness,
+                relevant_txs,
+                tx_witness,
                 completeness_proof,
             )
             .expect("Host must provide correct data");
