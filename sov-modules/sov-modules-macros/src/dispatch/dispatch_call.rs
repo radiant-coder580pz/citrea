@@ -1,69 +1,25 @@
-use super::common::{StructFieldExtractor, StructNamedField};
-use proc_macro2::Ident;
-use quote::format_ident;
+use super::common::parse_generic_params;
+use super::common::StructDef;
+use super::common::StructFieldExtractor;
 use syn::DeriveInput;
-use syn::GenericParam;
-use syn::ImplGenerics;
-use syn::TypeGenerics;
-use syn::WhereClause;
-
-struct StructDef<'a> {
-    enum_ident: proc_macro2::Ident,
-    impl_generics: ImplGenerics<'a>,
-    type_generics: TypeGenerics<'a>,
-    generic_param: &'a Ident,
-    fields: Vec<StructNamedField>,
-    where_clause: Option<&'a WhereClause>,
-}
 
 impl<'a> StructDef<'a> {
-    fn new(
-        ident: proc_macro2::Ident,
-        fields: Vec<StructNamedField>,
-        impl_generics: ImplGenerics<'a>,
-        type_generics: TypeGenerics<'a>,
-        generic_param: &'a Ident,
-        where_clause: Option<&'a WhereClause>,
-    ) -> Self {
-        Self {
-            enum_ident: format_ident!("{ident}Call"),
-            fields,
-            impl_generics,
-            type_generics,
-            generic_param,
-            where_clause,
-        }
+    fn create_call_enum_legs(&self) -> Vec<proc_macro2::TokenStream> {
+        self.fields
+            .iter()
+            .map(|field| {
+                let name = &field.ident;
+                let ty = &field.ty;
+
+                quote::quote!(
+                    #name(<#ty as sov_modules_api::Module>::CallMessage),
+                )
+            })
+            .collect()
     }
 
-    /// Creates an enum type based on the underlying struct.
-    fn create_enum(&self) -> proc_macro2::TokenStream {
-        let enum_legs = self.fields.iter().map(|field| {
-            let name = &field.ident;
-            let ty = &field.ty;
-
-            quote::quote!(
-                #name(<#ty as sov_modules_api::Module>::CallMessage),
-            )
-        });
-
-        let enum_ident = &self.enum_ident;
-        let impl_generics = &self.impl_generics;
-        let where_clause = &self.where_clause;
-
-        quote::quote! {
-            // This is generated code (won't be exposed to the users) and we allow non camel case for enum variants.
-            #[allow(non_camel_case_types)]
-            // TODO we should not hardcode the serialization format inside the macro:
-            // https://github.com/Sovereign-Labs/sovereign/issues/97
-            #[derive(borsh::BorshDeserialize, borsh::BorshSerialize)]
-            enum #enum_ident #impl_generics #where_clause {
-                #(#enum_legs)*
-            }
-        }
-    }
-
-    /// Implements `sov_modules_api::DispatchCall` for the enumeration created by `create_call_enum`.
-    fn create_dispatch(&self) -> proc_macro2::TokenStream {
+    /// Implements `sov_modules_api::DispatchCall` for the enumeration created by `create_enum`.
+    fn create_call_dispatch(&self) -> proc_macro2::TokenStream {
         let enum_ident = &self.enum_ident;
         let type_generics = &self.type_generics;
 
@@ -87,7 +43,7 @@ impl<'a> StructDef<'a> {
             impl #impl_generics sov_modules_api::DispatchCall for #enum_ident #type_generics #where_clause{
                 type Context = #generic_param;
 
-                fn dispatch(
+                fn dispatch_call(
                     self,
                     storage: <Self::Context as sov_modules_api::Spec>::Storage,
                     context: &Self::Context,
@@ -103,12 +59,14 @@ impl<'a> StructDef<'a> {
 }
 
 pub(crate) struct DispatchCallMacro {
+    name: &'static str,
     field_extractor: StructFieldExtractor,
 }
 
 impl DispatchCallMacro {
     pub(crate) fn new(name: &'static str) -> Self {
         Self {
+            name,
             field_extractor: StructFieldExtractor::new(name),
         }
     }
@@ -124,21 +82,7 @@ impl DispatchCallMacro {
             ..
         } = input;
 
-        let generic_param = match generics.params.first().unwrap() {
-            GenericParam::Type(ty) => &ty.ident,
-            GenericParam::Lifetime(lf) => {
-                return Err(syn::Error::new_spanned(
-                    lf,
-                    "Lifetime parameters not supported.",
-                ))
-            }
-            GenericParam::Const(cnst) => {
-                return Err(syn::Error::new_spanned(
-                    cnst,
-                    "Const parameters not supported.",
-                ))
-            }
-        };
+        let generic_param = parse_generic_params(&generics)?;
 
         let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
         let fields = self.field_extractor.get_fields_from_struct(&data)?;
@@ -148,12 +92,14 @@ impl DispatchCallMacro {
             fields,
             impl_generics,
             type_generics,
-            generic_param,
+            &generic_param,
             where_clause,
+            self.name,
         );
 
-        let call_enum = struct_def.create_enum();
-        let create_dispatch_impl = struct_def.create_dispatch();
+        let call_enum_legs = struct_def.create_call_enum_legs();
+        let call_enum = struct_def.create_enum(&call_enum_legs);
+        let create_dispatch_impl = struct_def.create_call_dispatch();
 
         Ok(quote::quote! {
             #call_enum
