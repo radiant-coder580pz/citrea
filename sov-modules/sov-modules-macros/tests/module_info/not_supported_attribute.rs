@@ -4,6 +4,9 @@ use sov_state::StateMap;
 
 #[derive(ModuleInfo)]
 struct TestStruct<C: Context> {
+    #[address]
+    address: C::Address,
+
     #[other]
     test_state1: StateMap<u32, String, C::Storage>,
 
