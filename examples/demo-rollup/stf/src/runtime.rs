@@ -81,7 +81,7 @@ pub struct Runtime<C: Context, Da: DaSpec> {
     pub evm: sov_evm::Evm<C>,
     /// The soft confirmation rule enforcer module.
     pub soft_confirmation_rule_enforcer:
-        soft_confirmation_rule_enforcer::SoftConfirmationRuleEnforcer<C>,
+        soft_confirmation_rule_enforcer::SoftConfirmationRuleEnforcer<C, Da>,
 }
 
 impl<C, Da> sov_modules_stf_blueprint::Runtime<C, Da> for Runtime<C, Da>

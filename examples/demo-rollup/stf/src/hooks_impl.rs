@@ -1,6 +1,8 @@
 use sov_accounts::AccountsTxHook;
 use sov_bank::BankTxHook;
-use sov_modules_api::hooks::{ApplyBlobHooks, FinalizeHook, SlotHooks, TxHooks};
+use sov_modules_api::hooks::{
+    ApplyBlobHooks, ApplySoftConfirmationHooks, FinalizeHook, SlotHooks, TxHooks,
+};
 use sov_modules_api::transaction::Transaction;
 use sov_modules_api::{AccessoryWorkingSet, Context, Spec, WorkingSet};
 use sov_modules_stf_blueprint::{RuntimeTxHook, SequencerOutcome};
@@ -91,6 +93,29 @@ impl<C: Context, Da: DaSpec> ApplyBlobHooks<Da::BlobTransaction> for Runtime<C, 
     }
 }
 
+impl<C: Context, Da: DaSpec> ApplySoftConfirmationHooks<Da> for Runtime<C, Da> {
+    type Context = C;
+    type SoftConfirmationResult =
+        SequencerOutcome<<<Da as DaSpec>::BlobTransaction as BlobReaderTrait>::Address>;
+
+    fn begin_soft_confirmation_hook(
+        &self,
+        _soft_batch: &mut sov_rollup_interface::soft_confirmation::SignedSoftConfirmationBatch,
+        _working_set: &mut WorkingSet<Self::Context>,
+    ) -> anyhow::Result<()> {
+        // Before executing each batch, check that the sender is registered as a sequencer
+        Ok(())
+    }
+
+    fn end_soft_confirmation_hook(
+        &self,
+        _result: Self::SoftConfirmationResult,
+        _working_set: &mut WorkingSet<C>,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
 impl<C: Context, Da: DaSpec> SlotHooks<Da> for Runtime<C, Da> {
     type Context = C;
 
@@ -105,7 +130,7 @@ impl<C: Context, Da: DaSpec> SlotHooks<Da> for Runtime<C, Da> {
         // if soft confirmation rules are applied, then begin evm slot hook
         // TODO: If error: Do not panic, find a way to stop hooks until a new da slot arrives
         self.soft_confirmation_rule_enforcer
-            .begin_slot_hook(slot_header.hash().into(), pre_state_root, working_set)
+            .begin_slot_hook(&slot_header.hash(), pre_state_root, working_set)
             .expect("Sequencer gave too many soft confirmations for a single block.");
 
         self.evm
